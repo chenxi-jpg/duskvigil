@@ -141,6 +141,7 @@
     display: flex;
     gap: 6px;
     justify-content: center;
+    flex-wrap: wrap;
   }
   .ctrl-btn {
     background: #2a4a6a;
@@ -404,15 +405,6 @@ const barkImg = new Image();
 barkImg.src = 'data:image/jpeg;base64,' + BARK_DOG_IMG_B64;
 barkImg.style.display = 'none';
 document.body.appendChild(barkImg);
-const dagouAudio = new Audio('data:audio/wav;base64,' + DAGOU_AUDIO_B64);
-dagouAudio.loop = true;
-const jiaoVideo = document.createElement('video');
-jiaoVideo.src = 'data:video/webm;base64,' + JIAO_VIDEO_B64;
-jiaoVideo.muted = true;
-jiaoVideo.playsInline = true;
-jiaoVideo.style.display = 'none';
-document.body.appendChild(jiaoVideo);
-const jiaoAudio = new Audio('data:audio/wav;base64,' + JIAO_AUDIO_B64);
 </script>
 
 <div id="game-container">
@@ -505,6 +497,7 @@ const jiaoAudio = new Audio('data:audio/wav;base64,' + JIAO_AUDIO_B64);
       <div id="controls">
         <button class="ctrl-btn" id="pause-btn">⏸ 暂停</button>
         <button class="ctrl-btn" id="speed-btn">⏩ 1x</button>
+        <button class="ctrl-btn" id="mute-btn">🔊 音效</button>
       </div>
       <button class="ctrl-btn" id="next-wave-btn" style="background:#5a3a1a;border-color:#8a5a2a;">▶ 下一波</button>
       <button class="ctrl-btn" id="menu-btn" style="background:#3a2a4a;border-color:#5a4a6a;">🏠 返回菜单</button>
@@ -513,35 +506,7 @@ const jiaoAudio = new Audio('data:audio/wav;base64,' + JIAO_AUDIO_B64);
 </div>
 
 <div id="overlay">
-  <div id="overlay-content">
-    <h1>⚔️ 暮色孤城 ⚔️</h1>
-    <p>黑暗军团正在逼近王国！</p>
-    <p>建造防御塔，阻止敌人的入侵！</p>
-    <p style="margin-top:12px; color:#ffd700;">━━━ 塔楼指南 ━━━</p>
-    <p>🏹 弓箭手 — 前期过渡，低造价快攻</p>
-    <p>🔮 法师塔 — 魔法伤害，无视护甲</p>
-    <p>❄️ 冰霜塔 — 减速敌人，控场利器</p>
-    <p>💣 炮台 — 范围爆炸，对付群敌</p>
-    <p>⚔️ 弩车 — 后期物理主力，破甲狙击</p>
-    <p>💰 炼金塔 — 产金增收，增幅附近塔伤害</p>
-    <p>🐕 大狗叫 — 蓄力电磁炮，高伤小AOE</p>
-    <p style="margin-top:12px; color:#ff6b6b;">━━━ 敌人情报 ━━━</p>
-    <p>👹 哥布林(快/弱) 🛡️兽人(护甲) 👹巨魔(回血)</p>
-    <p>👻 幽魂(魔抗) 🐉 巨龙(BOSS) 👹魔王(最终BOSS)</p>
-    <p style="margin-top:8px; color:#ff66ff;">⚠ 第15波后魔王降临，无限出怪直到被消灭！</p>
-    <p style="margin-top:12px;">点击空地建塔 · 点击塔升级/出售</p>
-    <p style="margin-top:8px; color:#aa88ff;">🎲 肉鸽模式: 20波, 每波后三选一词条, 塔增强+敌人增强</p>
-    <p style="margin-top:12px; color:#ffd700;">━━━ 选择难度 ━━━</p>
-    <div id="difficulty-select" style="display:flex; gap:12px; justify-content:center; margin-top:8px;">
-      <button class="diff-btn" data-diff="easy" style="background:#2a5a2a;color:#aaffaa;border:2px solid #4a8a4a;padding:8px 20px;border-radius:4px;cursor:pointer;font-family:inherit;font-size:14px;font-weight:bold;transition:all 0.15s;">简单</button>
-      <button class="diff-btn selected" data-diff="normal" style="background:#2a4a6a;color:#aaccff;border:2px solid #4a6a8a;padding:8px 20px;border-radius:4px;cursor:pointer;font-family:inherit;font-size:14px;font-weight:bold;transition:all 0.15s;">普通</button>
-      <button class="diff-btn" data-diff="hard" style="background:#5a2a2a;color:#ffaaaa;border:2px solid #8a4a4a;padding:8px 20px;border-radius:4px;cursor:pointer;font-family:inherit;font-size:14px;font-weight:bold;transition:all 0.15s;">困难</button>
-    </div>
-    <p id="diff-desc" style="color:#888;font-size:11px;margin-top:4px;">初始金币120 · 20生命 · 标准敌人</p>
-    <button class="start-btn" id="start-btn">开始游戏</button>
-    <button class="start-btn" id="rogue-btn" style="margin-top:8px; background:#3a1a3e; border-color:#6a3a6a;">🎲 肉鸽模式</button>
-    <button class="start-btn" id="tutorial-btn" style="margin-top:8px; background:#1a3a3a; border-color:#3a6a6a;">📖 新手教程</button>
-  </div>
+  <div id="overlay-content"></div>
 </div>
 
 <div id="tooltip"></div>
@@ -1024,6 +989,7 @@ const game = {
   boss: null,
   bossSpawnTimer: 0,    // 魔王自身出怪计时器
   bossPathSpawnTimer: 0, // 路径出怪计时器
+  bossSpawnDelay: 0,     // 魔王降临前的准备倒计时（毫秒）
   bgCanvas: null,
   time: 0,
   lastFrame: 0,
@@ -1036,10 +1002,178 @@ const game = {
 
 // 难度配置
 const DIFFICULTY = {
-  easy:   { gold: 150, lives: 30, hpMul: 0.7,  rewardMul: 1.2, label: '初始金币150 · 30生命 · 敌人较弱' },
-  normal: { gold: 120, lives: 20, hpMul: 1.0,  rewardMul: 1.0, label: '初始金币120 · 20生命 · 标准敌人' },
-  hard:   { gold: 100, lives: 18, hpMul: 1.3,  rewardMul: 0.85, label: '初始金币100 · 18生命 · 敌人强化 · 后期波次大幅增援' },
+  easy:   { name: '简单', gold: 150, lives: 30, hpMul: 0.7,  rewardMul: 1.2, label: '初始金币150 · 30生命 · 敌人较弱' },
+  normal: { name: '普通', gold: 120, lives: 20, hpMul: 1.0,  rewardMul: 1.0, label: '初始金币120 · 20生命 · 标准敌人' },
+  hard:   { name: '困难', gold: 100, lives: 18, hpMul: 1.3,  rewardMul: 0.85, label: '初始金币100 · 18生命 · 敌人强化 · 后期波次大幅增援' },
 };
+
+// ═══════════════════════════════════════════════════════════════
+// 本地存储：静音设置 / 最高分 / 续玩存档
+// ═══════════════════════════════════════════════════════════════
+const STORAGE_KEYS = {
+  muted: 'duskvigil.muted',
+  best: 'duskvigil.best',
+  save: 'duskvigil.save',
+};
+let soundMuted = false;
+
+function storageGet(key) {
+  try { return window.localStorage.getItem(key); } catch (e) { return null; }
+}
+function storageSet(key, value) {
+  try { window.localStorage.setItem(key, value); return true; } catch (e) { return false; }
+}
+function storageRemove(key) {
+  try { window.localStorage.removeItem(key); } catch (e) {}
+}
+
+function loadBestRecord() {
+  try {
+    const raw = storageGet(STORAGE_KEYS.best);
+    if (!raw) return { score: 0, wave: 0, mode: 'classic', difficulty: 'normal' };
+    const b = JSON.parse(raw);
+    return {
+      score: Number.isFinite(b.score) ? Math.max(0, Math.floor(b.score)) : 0,
+      wave: Number.isFinite(b.wave) ? Math.max(0, Math.floor(b.wave)) : 0,
+      mode: b.mode === 'rogue' ? 'rogue' : 'classic',
+      difficulty: (b.difficulty === 'easy' || b.difficulty === 'hard') ? b.difficulty : 'normal',
+    };
+  } catch (e) {
+    return { score: 0, wave: 0, mode: 'classic', difficulty: 'normal' };
+  }
+}
+
+function recordRunResult() {
+  const best = loadBestRecord();
+  if (game.score > best.score) {
+    storageSet(STORAGE_KEYS.best, JSON.stringify({
+      score: Math.floor(game.score),
+      wave: game.wave,
+      mode: game.mode,
+      difficulty: game.difficulty,
+    }));
+  }
+}
+
+// 只在波次间隙（没有敌人、没有 BOSS 战）保存；波次进行中刷新会回到上一次存档点
+function saveCheckpoint() {
+  if (game.state !== 'playing' && game.state !== 'paused') return false;
+  if (game.waveInProgress || game.bossActive || game.rogueChoosing) return false;
+  const waves = game.mode === 'rogue' ? ROGUE_WAVES : WAVES;
+  if (game.wave >= waves.length) return false;
+  const data = {
+    v: 1,
+    ts: Date.now(),
+    mode: game.mode,
+    difficulty: game.difficulty,
+    wave: game.wave,
+    gold: Math.floor(game.gold),
+    lives: game.lives,
+    score: Math.floor(game.score),
+    towers: game.towers.map(t => ({
+      gx: t.gx,
+      gy: t.gy,
+      type: t.type,
+      level: t.level,
+      builtCost: t.builtCost || TOWER_TYPES[t.type].cost,
+    })),
+    rogueModifiers: game.rogueModifiers.map(m => m.id),
+    path: PATH_POINTS.map(p => [p.x, p.y]),
+    path2: PATH_POINTS_2.map(p => [p.x, p.y]),
+    blocked: [...blockedSet],
+  };
+  return storageSet(STORAGE_KEYS.save, JSON.stringify(data));
+}
+
+function loadCheckpoint() {
+  try {
+    const raw = storageGet(STORAGE_KEYS.save);
+    if (!raw) return null;
+    const d = JSON.parse(raw);
+    if (!d || d.v !== 1) return null;
+    if (d.mode !== 'classic' && d.mode !== 'rogue') return null;
+    if (!DIFFICULTY[d.difficulty]) return null;
+    const waves = d.mode === 'rogue' ? ROGUE_WAVES : WAVES;
+    if (!Number.isInteger(d.wave) || d.wave < 0 || d.wave >= waves.length) return null;
+    if (!Number.isFinite(d.gold) || !Number.isFinite(d.lives) || !Number.isFinite(d.score)) return null;
+    if (!Array.isArray(d.path) || d.path.length < 2 || !Array.isArray(d.path2)) return null;
+    if (!Array.isArray(d.towers) || !Array.isArray(d.rogueModifiers)) return null;
+    return d;
+  } catch (e) {
+    return null;
+  }
+}
+
+function clearCheckpoint() {
+  storageRemove(STORAGE_KEYS.save);
+}
+
+function continueGame() {
+  const data = loadCheckpoint();
+  if (!data) { showMainMenu(); return; }
+  try {
+    game.difficulty = data.difficulty;
+    startGame(data.mode);
+
+    // 还原随机地图
+    PATH_POINTS = data.path.map(p => ({ x: p[0], y: p[1] }));
+    PATH_POINTS_2 = data.path2.map(p => ({ x: p[0], y: p[1] }));
+    blockedSet = new Set(data.blocked || []);
+    buildPathSet();
+    buildPathSegments();
+    buildPathSegments2();
+    renderBackground();
+
+    // 还原防御塔
+    game.towers = [];
+    for (const saved of data.towers) {
+      const def = TOWER_TYPES[saved.type];
+      if (!def || !Number.isInteger(saved.gx) || !Number.isInteger(saved.gy)) continue;
+      const pos = gridToPx(saved.gx, saved.gy);
+      game.towers.push({
+        gx: saved.gx, gy: saved.gy, x: pos.x, y: pos.y,
+        type: saved.type,
+        level: Math.max(0, Math.min(def.levels.length - 1, saved.level | 0)),
+        cooldown: 0,
+        target: null,
+        angle: 0,
+        builtCost: saved.builtCost || def.cost,
+      });
+    }
+
+    game.wave = data.wave;
+    game.gold = data.gold;
+    game.lives = data.lives;
+    game.score = data.score;
+    game.waveInProgress = false;
+    game.waveSpawnQueue = [];
+    game.bossActive = false;
+    game.boss = null;
+    game.bossSpawnTimer = 0;
+    game.bossPathSpawnTimer = 0;
+    game.bossSpawnDelay = 0;
+    game.selectedTowerType = null;
+    game.selectedTower = null;
+    game.rogueChoosing = false;
+    game.rogueCardChoices = [];
+    game.rogueModifiers = [];
+    if (data.mode === 'rogue') {
+      for (const id of data.rogueModifiers) {
+        const mod = ROGUE_MODIFIER_POOL.find(m => m.id === id);
+        if (mod) game.rogueModifiers.push(mod);
+      }
+    }
+    dualPathActive = false;
+    hideTowerDetail();
+    updateWaveInfo();
+    updateRogueInfo();
+    updatePauseButton();
+    saveCheckpoint();
+  } catch (e) {
+    clearCheckpoint();
+    showMainMenu();
+  }
+}
 
 // ═══════════════════════════════════════════════════════════════
 // Canvas 设置
@@ -1722,15 +1856,16 @@ function drawRailgunTower(ctx, cx, cy, lvl, tower) {
     ctx.strokeRect(cx - bSize/2, cy - h - bSize - 4, bSize, bSize);
   }
 
-  // 发射时短暂叠加叫视频画面
-  if (isFiring && typeof jiaoVideo !== 'undefined') {
+  // 发射时短暂叠加叫视频画面（每座塔自己的 video，避免互相抢进度）
+  const towerMedia = tower && tower.media;
+  if (isFiring && towerMedia && towerMedia.video && game.state === 'playing') {
     try {
-      if (jiaoVideo.paused) { jiaoVideo.currentTime = 0; jiaoVideo.play(); }
+      if (towerMedia.video.paused) { towerMedia.video.currentTime = 0; safePlay(towerMedia.video); }
     } catch(e) {}
     const jSize = 32;
     ctx.globalAlpha = 0.7;
     try {
-      ctx.drawImage(jiaoVideo, cx - jSize/2, cy - h - jSize - 4, jSize, jSize);
+      ctx.drawImage(towerMedia.video, cx - jSize/2, cy - h - jSize - 4, jSize, jSize);
     } catch(e) {}
     ctx.globalAlpha = 1;
   }
@@ -2521,6 +2656,7 @@ function placeTower(gx, gy, type) {
   };
   game.towers.push(tower);
   game.gold -= cost;
+  saveCheckpoint();
   return true;
 }
 
@@ -2531,6 +2667,7 @@ function upgradeTower(tower) {
   if (game.gold < lvl.upgradeCost) return false;
   game.gold -= lvl.upgradeCost;
   tower.level++;
+  saveCheckpoint();
   return true;
 }
 
@@ -2541,8 +2678,10 @@ function sellTower(tower) {
     total += def.levels[i].upgradeCost;
   }
   game.gold += Math.floor(total * 0.7);
+  disposeTowerMedia(tower);
   const idx = game.towers.indexOf(tower);
   if (idx >= 0) game.towers.splice(idx, 1);
+  saveCheckpoint();
   game.selectedTower = null;
   hideTowerDetail();
 }
@@ -2587,24 +2726,27 @@ function updateTower(tower, dt) {
     return; // 不执行攻击逻辑
   }
 
-  // 每帧重新寻找最优目标（转火逻辑）
+  // 普通塔只在准备好开火时重新寻找目标；电磁炮蓄力需要持续转火
   let bestProgress = -1;
   let bestTarget = null;
-  for (const e of game.enemies) {
-    if (e.dead) continue;
-    const d = dist(tower.x, tower.y, e.x, e.y);
-    if (d <= effRange) {
-      // 优先攻击最前面的敌人（pathT最大）
-      if (e.pathT > bestProgress) {
-        bestProgress = e.pathT;
-        bestTarget = e;
+  if (tower.type === 'railgun' || tower.cooldown <= 0) {
+    for (const e of game.enemies) {
+      if (e.dead) continue;
+      const d = dist(tower.x, tower.y, e.x, e.y);
+      if (d <= effRange) {
+        // 优先攻击最前面的敌人（pathT最大）
+        if (e.pathT > bestProgress) {
+          bestProgress = e.pathT;
+          bestTarget = e;
+        }
       }
     }
+    tower.target = bestTarget;
   }
-  tower.target = bestTarget;
 
   // 电磁炮: 蓄力型攻击 — 不追踪目标, 蓄满后瞬间命中+小范围AOE
   if (tower.type === 'railgun') {
+    const media = getTowerMedia(tower);
     if (tower.target) {
       const targetAngle = Math.atan2(tower.target.y - tower.y, tower.target.x - tower.x);
       tower.angle = targetAngle;
@@ -2614,26 +2756,30 @@ function updateTower(tower, dt) {
       tower.chargeRatio += dt / effFireRate;
       tower.isFiring = false;
       // 蓄力期间循环播放大狗音频, 音量和播放速度随蓄力进度渐强
-      if (typeof dagouAudio !== 'undefined') {
-        if (prevCharge === 0) {
-          // 刚开始蓄力
-          try { dagouAudio.currentTime = 0; dagouAudio.volume = 0.1; dagouAudio.playbackRate = 0.5; dagouAudio.play(); } catch(e) {}
-        }
-        // 渐强: 音量从0.1到0.8, 播放速度从0.5到1.5
-        const targetVol = 0.1 + tower.chargeRatio * 0.7;
-        try { dagouAudio.volume = Math.min(0.8, targetVol); } catch(e) {}
-        const targetRate = 0.5 + tower.chargeRatio * 1.0;
-        try { dagouAudio.playbackRate = Math.min(1.5, targetRate); } catch(e) {}
+      if (prevCharge === 0) {
+        // 刚开始蓄力
+        try { media.dogAudio.currentTime = 0; media.dogAudio.volume = 0.1; media.dogAudio.playbackRate = 0.5; } catch(e) {}
       }
+      // 暂停后恢复时 prevCharge 可能不为 0，这里保证音频能重新开始
+      if (media.dogAudio.paused) {
+        const now = performance.now();
+        if (!media.nextDogPlayAt || now >= media.nextDogPlayAt) {
+          media.nextDogPlayAt = now + 1000;
+          safePlay(media.dogAudio);
+        }
+      }
+      // 渐强: 音量从0.1到0.8, 播放速度从0.5到1.5
+      const targetVol = 0.1 + tower.chargeRatio * 0.7;
+      try { media.dogAudio.volume = Math.min(0.8, targetVol); } catch(e) {}
+      const targetRate = 0.5 + tower.chargeRatio * 1.0;
+      try { media.dogAudio.playbackRate = Math.min(1.5, targetRate); } catch(e) {}
       if (tower.chargeRatio >= 1) {
         tower.chargeRatio = 1;
         tower.isFiring = true;
         // 停止大狗音频
-        if (typeof dagouAudio !== 'undefined') { try { dagouAudio.pause(); } catch(e) {} }
-        // 发射时播放叫.mp4音频
-        if (typeof jiaoAudio !== 'undefined') {
-          try { jiaoAudio.currentTime = 0; jiaoAudio.volume = 1.0; jiaoAudio.play(); } catch(e) {}
-        }
+        try { media.dogAudio.pause(); } catch(e) {}
+        // 发射时播放叫音频
+        try { media.jiaoAudio.currentTime = 0; media.jiaoAudio.volume = 1.0; safePlay(media.jiaoAudio); } catch(e) {}
         // 计算炼金塔光环增幅
         let dmgMul = 1;
         for (const t of game.towers) {
@@ -2666,11 +2812,12 @@ function updateTower(tower, dt) {
         tower.cooldown = effFireRate;
       }
     } else {
-      // 失去目标时停止大狗音频
+      // 失去目标时停止大狗音频，并清掉发射态，避免视频/张嘴状态残留
       if (tower.chargeRatio > 0) {
-        if (typeof dagouAudio !== 'undefined') { try { dagouAudio.pause(); } catch(e) {} }
+        try { media.dogAudio.pause(); } catch(e) {}
       }
       tower.chargeRatio = 0;
+      tower.isFiring = false;
     }
     // 咆哮图倒计时 (独立于蓄力/发射状态)
     if (tower.barkTimer > 0) {
@@ -3111,6 +3258,9 @@ function updateWaveSpawn(dt) {
       } else if (game.mode === 'rogue') {
         // 肉鸽模式: 每波完成后弹出词条选择
         showRogueCardSelection();
+      } else {
+        // 经典模式：波次结束、下一波开始前保存一个续玩点
+        saveCheckpoint();
       }
     }
     return;
@@ -3136,6 +3286,7 @@ function startBossFight() {
   game.boss = null;
   game.bossSpawnTimer = 0;
   game.bossPathSpawnTimer = 0;
+  game.bossSpawnDelay = 2000; // 游戏内倒计时，暂停时会跟着冻结
   game.waveInProgress = true; // 保持进行中状态，禁止"下一波"按钮
 
   // 弹出BOSS战提示（大号字体）
@@ -3146,13 +3297,6 @@ function startBossFight() {
     big: true,
   });
   playBossRoar();
-
-  // 延迟2秒后生成魔王（给玩家准备时间）
-  setTimeout(() => {
-    if (game.state !== 'playing') return;
-    if (!game.bossActive) return;
-    spawnBoss();
-  }, 2000);
 }
 
 function spawnBoss() {
@@ -3193,8 +3337,17 @@ function spawnBoss() {
 function updateBossLogic(dt) {
   if (!game.bossActive) return;
 
-  // BOSS还没生成（等待延迟）
-  if (!game.boss) return;
+  // BOSS还没生成：用游戏时间倒计时，这样暂停/切后台时不会偷偷漏掉降临
+  if (!game.boss) {
+    if (game.bossSpawnDelay > 0) {
+      game.bossSpawnDelay -= dt;
+      if (game.bossSpawnDelay <= 0) {
+        game.bossSpawnDelay = 0;
+        spawnBoss();
+      }
+    }
+    return;
+  }
 
   // BOSS已死亡 → 胜利
   if (game.boss.dead) {
@@ -3279,17 +3432,101 @@ function updateWaveInfo() {
 }
 
 // ═══════════════════════════════════════════════════════════════
+// 大狗叫音视频 — 每座塔独立实例，避免互相打断 / 暂停后残留
+// ═══════════════════════════════════════════════════════════════
+function safePlay(mediaEl) {
+  try {
+    const p = mediaEl.play();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch (e) {}
+}
+
+function createTowerMedia() {
+  const dogAudio = new Audio('data:audio/wav;base64,' + DAGOU_AUDIO_B64);
+  dogAudio.loop = true;
+  dogAudio.muted = soundMuted;
+  const jiaoAudio = new Audio('data:audio/wav;base64,' + JIAO_AUDIO_B64);
+  jiaoAudio.muted = soundMuted;
+  const video = document.createElement('video');
+  video.src = 'data:video/webm;base64,' + JIAO_VIDEO_B64;
+  video.muted = true;
+  video.playsInline = true;
+  video.style.display = 'none';
+  document.body.appendChild(video);
+  return { dogAudio, jiaoAudio, video };
+}
+
+function getTowerMedia(tower) {
+  if (!tower.media) tower.media = createTowerMedia();
+  return tower.media;
+}
+
+function stopTowerMedia(tower) {
+  if (!tower || !tower.media) return;
+  try { tower.media.dogAudio.pause(); } catch (e) {}
+  try { tower.media.jiaoAudio.pause(); } catch (e) {}
+  try { tower.media.video.pause(); } catch (e) {}
+  tower.media.nextDogPlayAt = 0;
+}
+
+function stopAllTowerMedia() {
+  for (const tower of game.towers) stopTowerMedia(tower);
+}
+
+function disposeTowerMedia(tower) {
+  if (!tower || !tower.media) return;
+  stopTowerMedia(tower);
+  try {
+    if (tower.media.video.parentNode) tower.media.video.parentNode.removeChild(tower.media.video);
+  } catch (e) {}
+  tower.media = null;
+}
+
+function disposeAllTowerMedia() {
+  for (const tower of game.towers) disposeTowerMedia(tower);
+}
+
+function applyMuteToAllMedia() {
+  for (const tower of game.towers) {
+    if (!tower.media) continue;
+    try { tower.media.dogAudio.muted = soundMuted; } catch (e) {}
+    try { tower.media.jiaoAudio.muted = soundMuted; } catch (e) {}
+  }
+}
+
+function updateMuteButton() {
+  const btn = document.getElementById('mute-btn');
+  if (!btn) return;
+  btn.textContent = soundMuted ? '🔇 已静音' : '🔊 音效';
+  btn.classList.toggle('active', soundMuted);
+}
+
+function updatePauseButton() {
+  const btn = document.getElementById('pause-btn');
+  if (!btn) return;
+  const paused = game.state === 'paused';
+  btn.textContent = paused ? '▶ 继续' : '⏸ 暂停';
+  btn.classList.toggle('active', paused);
+}
+
+// ═══════════════════════════════════════════════════════════════
 // 音效系统 (Web Audio API)
 // ═══════════════════════════════════════════════════════════════
 let audioCtx = null;
 function initAudio() {
   try {
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (!audioCtx || audioCtx.state === 'closed') {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx.state === 'suspended') {
+      const p = audioCtx.resume();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
   } catch (e) {}
 }
 
 function playSound(freq, duration, type = 'square', volume = 0.1) {
-  if (!audioCtx) return;
+  if (!audioCtx || soundMuted) return;
   try {
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
@@ -3658,14 +3895,24 @@ function render() {
 // ═══════════════════════════════════════════════════════════════
 // UI 更新
 // ═══════════════════════════════════════════════════════════════
+// 主循环里频繁用到的 DOM 引用，启动时缓存一次
+const uiCache = {
+  gold: document.getElementById('gold-val'),
+  lives: document.getElementById('lives-val'),
+  wave: document.getElementById('wave-val'),
+  score: document.getElementById('score-val'),
+  nextWave: document.getElementById('next-wave-btn'),
+  towerButtons: [...document.querySelectorAll('.tower-btn')],
+};
+
 function updateUI() {
-  document.getElementById('gold-val').textContent = Math.floor(game.gold);
-  document.getElementById('lives-val').textContent = game.lives;
-  document.getElementById('wave-val').textContent = game.bossActive ? 'BOSS!' : game.wave + ' / ' + getActiveWaves().length;
-  document.getElementById('score-val').textContent = game.score;
+  uiCache.gold.textContent = Math.floor(game.gold);
+  uiCache.lives.textContent = game.lives;
+  uiCache.wave.textContent = game.bossActive ? 'BOSS!' : game.wave + ' / ' + getActiveWaves().length;
+  uiCache.score.textContent = game.score;
 
   // 塔按钮状态（动态费用 + 超限涨价显示）
-  document.querySelectorAll('.tower-btn').forEach(btn => {
+  uiCache.towerButtons.forEach(btn => {
     const type = btn.dataset.tower;
     const cost = getTowerCost(type);
     const limit = TOWER_LIMITS[type];
@@ -3693,7 +3940,7 @@ function updateUI() {
   });
 
   // 下一波按钮
-  const nextBtn = document.getElementById('next-wave-btn');
+  const nextBtn = uiCache.nextWave;
   const totalWaves = getActiveWaves().length;
   if (game.bossActive) {
     nextBtn.disabled = true;
@@ -3805,6 +4052,13 @@ function showOverlay(state) {
   const overlay = document.getElementById('overlay');
   const content = document.getElementById('overlay-content');
 
+  if (state === 'gameover' || state === 'victory') {
+    stopAllTowerMedia();
+    recordRunResult();
+    clearCheckpoint();
+    updatePauseButton();
+  }
+
   if (state === 'gameover') {
     content.innerHTML = `
       <h1 style="color:#ff4444;">💀 王国陷落 💀</h1>
@@ -3835,6 +4089,8 @@ function showOverlay(state) {
 
 function resetGame() {
   const diff = DIFFICULTY[game.difficulty];
+  disposeAllTowerMedia();
+  clearCheckpoint();
   game.state = 'playing';
   game.gold = diff.gold;
   game.lives = diff.lives;
@@ -3854,6 +4110,7 @@ function resetGame() {
   game.boss = null;
   game.bossSpawnTimer = 0;
   game.bossPathSpawnTimer = 0;
+  game.bossSpawnDelay = 0;
   // 清空肉鸽词条，防止上一局残留
   game.rogueModifiers = [];
   game.rogueChoosing = false;
@@ -3864,11 +4121,14 @@ function resetGame() {
   renderBackground();
   hideTowerDetail();
   updateWaveInfo();
+  updateRogueInfo();
+  updatePauseButton();
   document.getElementById('overlay').style.display = 'none';
 }
 
 function returnToMenu() {
   game.state = 'menu';
+  disposeAllTowerMedia();
   game.towers = [];
   game.enemies = [];
   game.projectiles = [];
@@ -3883,6 +4143,7 @@ function returnToMenu() {
   game.boss = null;
   game.bossSpawnTimer = 0;
   game.bossPathSpawnTimer = 0;
+  game.bossSpawnDelay = 0;
   game.wave = 0;
   game.rogueModifiers = [];
   game.rogueChoosing = false;
@@ -3892,6 +4153,7 @@ function returnToMenu() {
   if (rogueInfo) rogueInfo.style.display = 'none';
   game.score = 0;
   hideTowerDetail();
+  updatePauseButton();
   // 显示主菜单 overlay
   showMainMenu();
 }
@@ -3910,7 +4172,7 @@ canvas.addEventListener('mouseleave', () => {
 });
 
 canvas.addEventListener('click', (e) => {
-  if (game.state !== 'playing') return;
+  if (game.state !== 'playing' && game.state !== 'paused') return;
   const rect = canvas.getBoundingClientRect();
   const scaleX = canvas.width / rect.width;
   const scaleY = canvas.height / rect.height;
@@ -3957,7 +4219,7 @@ canvas.addEventListener('contextmenu', (e) => {
 // ═══════════════════════════════════════════════════════════════
 // touch事件映射到canvas坐标 — 模拟click行为
 canvas.addEventListener('touchstart', (e) => {
-  if (game.state !== 'playing') return;
+  if (game.state !== 'playing' && game.state !== 'paused') return;
   e.preventDefault();
   const touch = e.touches[0];
   const rect = canvas.getBoundingClientRect();
@@ -3972,7 +4234,7 @@ canvas.addEventListener('touchstart', (e) => {
 
 // touchend 执行点击逻辑（建塔/选中塔）
 canvas.addEventListener('touchend', (e) => {
-  if (game.state !== 'playing') return;
+  if (game.state !== 'playing' && game.state !== 'paused') return;
   e.preventDefault();
   const { x: gx, y: gy } = pxToGrid(game.mouseX, game.mouseY);
   if (game.selectedTowerType) {
@@ -3995,7 +4257,7 @@ canvas.addEventListener('touchend', (e) => {
 // 长按取消选择（替代右键）
 let touchTimer = null;
 canvas.addEventListener('touchstart', (e) => {
-  if (game.state !== 'playing') return;
+  if (game.state !== 'playing' && game.state !== 'paused') return;
   touchTimer = setTimeout(() => {
     game.selectedTowerType = null;
     game.selectedTower = null;
@@ -4053,13 +4315,21 @@ document.getElementById('sell-btn').addEventListener('click', () => {
 document.getElementById('pause-btn').addEventListener('click', () => {
   if (game.state === 'playing') {
     game.state = 'paused';
-    document.getElementById('pause-btn').textContent = '▶ 继续';
-    document.getElementById('pause-btn').classList.add('active');
+    stopAllTowerMedia();
+    updatePauseButton();
   } else if (game.state === 'paused') {
     game.state = 'playing';
-    document.getElementById('pause-btn').textContent = '⏸ 暂停';
-    document.getElementById('pause-btn').classList.remove('active');
+    initAudio();
+    updatePauseButton();
   }
+});
+
+// 静音按钮（设置会记在浏览器里）
+document.getElementById('mute-btn').addEventListener('click', () => {
+  soundMuted = !soundMuted;
+  storageSet(STORAGE_KEYS.muted, soundMuted ? '1' : '0');
+  updateMuteButton();
+  applyMuteToAllMedia();
 });
 
 // 速度按钮
@@ -4085,8 +4355,8 @@ document.getElementById('next-wave-btn').addEventListener('click', () => {
   if (game.wave >= getActiveWaves().length) return;
   if (game.state === 'paused') {
     game.state = 'playing';
-    document.getElementById('pause-btn').textContent = '⏸ 暂停';
-    document.getElementById('pause-btn').classList.remove('active');
+    initAudio();
+    updatePauseButton();
   }
   startNextWave();
 });
@@ -4101,6 +4371,8 @@ document.getElementById('menu-btn').addEventListener('click', () => {
 // 开始游戏 — 公共启动函数
 function startGame(mode) {
   initAudio();
+  clearCheckpoint();
+  disposeAllTowerMedia();
   const diff = DIFFICULTY[game.difficulty];
   game.mode = mode || 'classic';
   game.gold = diff.gold;
@@ -4121,6 +4393,7 @@ function startGame(mode) {
   game.boss = null;
   game.bossSpawnTimer = 0;
   game.bossPathSpawnTimer = 0;
+  game.bossSpawnDelay = 0;
   game.rogueModifiers = [];
   game.rogueChoosing = false;
   game.rogueCardChoices = [];
@@ -4132,17 +4405,8 @@ function startGame(mode) {
   game.state = 'playing';
   updateWaveInfo();
   updateRogueInfo();
+  updatePauseButton();
 }
-
-// 开始按钮
-document.getElementById('start-btn').addEventListener('click', () => {
-  startGame('classic');
-});
-
-// 肉鸽模式按钮
-document.getElementById('rogue-btn').addEventListener('click', () => {
-  startGame('rogue');
-});
 
 // 新手教程
 const TUTORIAL_PAGES = [
@@ -4359,7 +4623,7 @@ const TUTORIAL_PAGES = [
         <p style="margin:0 0 12px; color:#ccc;">拐角和直道段是黄金位置——敌人停留时间长，塔的有效输出更高。弩车放在长直道旁发挥穿透优势。</p>
         
         <p style="color:#ffd700; margin:0 0 6px;">🎲 肉鸽模式</p>
-        <p style="margin:0 0 12px; color:#ccc;">20波，每波结束后三选一词条。词条可重复选取、乘法叠加，鼓励构筑流派。塔增强词条和敌人增强词条同时出现，需要权衡取舍。</p>
+        <p style="margin:0 0 12px; color:#ccc;">20波，前19波结束后三选一词条，最终波迎战魔王。词条可重复选取、乘法叠加，鼓励构筑流派。塔增强词条和敌人增强词条同时出现，需要权衡取舍。</p>
         
         <p style="color:#ffd700; margin:0 0 6px;">⏩ 加速与暂停</p>
         <p style="margin:0 0 0; color:#ccc;">平时用2x加速推进，波次间隙暂停思考布局。熟练后用3x挑战极限效率。</p>
@@ -4405,8 +4669,11 @@ function closeTutorial() {
 function showMainMenu() {
   const overlay = document.getElementById('overlay');
   const content = document.getElementById('overlay-content');
+  const best = loadBestRecord();
+  const savedRun = loadCheckpoint();
   content.innerHTML = `
     <h1 style="color:#ffd700;">⚔️ 暮色孤城 ⚔️</h1>
+    ${best.score > 0 ? `<p style="margin-top:6px; color:#ffd700;">🏆 历史最高分：${best.score}</p>` : ''}
     <p>黑暗军团正在逼近王国！</p>
     <p>建造防御塔，阻止敌人的入侵！</p>
     <p style="margin-top:12px; color:#ffd700;">━━━ 塔楼指南 ━━━</p>
@@ -4422,7 +4689,7 @@ function showMainMenu() {
     <p>👻 幽魂(魔抗) 🐉 巨龙(BOSS) 👹魔王(最终BOSS)</p>
     <p style="margin-top:8px; color:#ff66ff;">⚠ 第15波后魔王降临，无限出怪直到被消灭！</p>
     <p style="margin-top:12px;">点击空地建塔 · 点击塔升级/出售</p>
-    <p style="margin-top:8px; color:#aa88ff;">🎲 肉鸽模式: 20波, 每波后三选一词条, 塔增强+敌人增强</p>
+    <p style="margin-top:8px; color:#aa88ff;">🎲 肉鸽模式: 20波, 前19波后三选一词条, 最终波迎战魔王</p>
     <p style="margin-top:12px; color:#ffd700;">━━━ 选择难度 ━━━</p>
     <div id="difficulty-select" style="display:flex; gap:12px; justify-content:center; margin-top:8px;">
       <button class="diff-btn" data-diff="easy" style="background:#2a5a2a;color:#aaffaa;border:2px solid #4a8a4a;padding:8px 20px;border-radius:4px;cursor:pointer;font-family:inherit;font-size:14px;font-weight:bold;transition:all 0.15s;">简单</button>
@@ -4430,12 +4697,15 @@ function showMainMenu() {
       <button class="diff-btn" data-diff="hard" style="background:#5a2a2a;color:#ffaaaa;border:2px solid #8a4a4a;padding:8px 20px;border-radius:4px;cursor:pointer;font-family:inherit;font-size:14px;font-weight:bold;transition:all 0.15s;">困难</button>
     </div>
     <p id="diff-desc" style="color:#888;font-size:11px;margin-top:4px;">初始金币120 · 20生命 · 标准敌人</p>
+    ${savedRun ? `<button class="start-btn" id="continue-btn" style="background:#143a2a; border-color:#2f7a52;">▶ 继续上次进度（${savedRun.mode === 'rogue' ? '肉鸽' : '经典'} · ${DIFFICULTY[savedRun.difficulty].name} · 第 ${savedRun.wave + 1} 波）</button>` : ''}
     <button class="start-btn" id="start-btn">开始游戏</button>
     <button class="start-btn" id="rogue-btn" style="margin-top:8px; background:#3a1a3e; border-color:#6a3a6a;">🎲 肉鸽模式</button>
     <button class="start-btn" id="tutorial-btn" style="margin-top:8px; background:#1a3a3a; border-color:#3a6a6a;">📖 新手教程</button>
   `;
   overlay.style.display = 'flex';
   // 重新绑定按钮事件
+  const continueBtn = document.getElementById('continue-btn');
+  if (continueBtn) continueBtn.addEventListener('click', continueGame);
   document.getElementById('start-btn').addEventListener('click', () => startGame('classic'));
   document.getElementById('rogue-btn').addEventListener('click', () => startGame('rogue'));
   document.getElementById('tutorial-btn').addEventListener('click', () => showTutorialPage(0));
@@ -4454,20 +4724,6 @@ function showMainMenu() {
   document.getElementById('diff-desc').textContent = DIFFICULTY[game.difficulty].label;
 }
 
-// 教程按钮
-document.getElementById('tutorial-btn').addEventListener('click', () => {
-  showTutorialPage(0);
-});
-
-// 难度选择按钮
-document.querySelectorAll('.diff-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.diff-btn').forEach(b => b.classList.remove('selected'));
-    btn.classList.add('selected');
-    game.difficulty = btn.dataset.diff;
-    document.getElementById('diff-desc').textContent = DIFFICULTY[game.difficulty].label;
-  });
-});
 document.addEventListener('keydown', (e) => {
   // 词条选择期间只允许 1/2/3 选牌和 Escape，拦截其他所有快捷键
   if (game.rogueChoosing) {
@@ -4537,6 +4793,8 @@ function renderTowerIcons() {
 // ═══════════════════════════════════════════════════════════════
 // 主循环
 // ═══════════════════════════════════════════════════════════════
+let lastUiUpdate = 0;
+
 function gameLoop(timestamp) {
   if (!game.lastFrame) game.lastFrame = timestamp;
   let dt = timestamp - game.lastFrame;
@@ -4550,7 +4808,11 @@ function gameLoop(timestamp) {
   }
 
   render();
-  updateUI();
+  // 面板信息不需要 60fps：节流到 10fps，手机端能省下大量 DOM 操作
+  if (timestamp - lastUiUpdate >= 100) {
+    updateUI();
+    lastUiUpdate = timestamp;
+  }
 
   requestAnimationFrame(gameLoop);
 }
@@ -4559,15 +4821,17 @@ function gameLoop(timestamp) {
 // 初始化
 // ═══════════════════════════════════════════════════════════════
 function init() {
+  soundMuted = storageGet(STORAGE_KEYS.muted) === '1';
+  updateMuteButton();
   buildPathSet();
   buildPathSegments();
   renderBackground();
   renderTowerIcons();
   updateWaveInfo();
+  updatePauseButton();
+  showMainMenu();
   requestAnimationFrame(gameLoop);
 }
-
-init();
 
 // ═══════════════════════════════════════════════════════════════
 // 肉鸽模式
@@ -4786,6 +5050,8 @@ function showRogueCardSelection() {
   game.rogueCardChoices = rollRogueCards();
   // 暂停游戏
   if (game.state === 'playing') game.state = 'paused';
+  stopAllTowerMedia();
+  updatePauseButton();
 
   const overlay = document.getElementById('overlay');
   const content = document.getElementById('overlay-content');
@@ -4836,7 +5102,10 @@ function selectRogueCard(idx) {
   // 恢复游戏
   document.getElementById('overlay').style.display = 'none';
   game.state = 'playing';
+  initAudio();
   updateRogueInfo();
+  updatePauseButton();
+  saveCheckpoint();
 }
 
 // 更新肉鸽词条信息面板
@@ -4866,7 +5135,17 @@ function updateRogueInfo() {
   }
 }
 
-// 渲染肉鸽词条选择层（在canvas上画半透明遮罩提示）
+// 切到后台时自动暂停，避免回来时游戏已经在“空转”
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && game.state === 'playing') {
+    game.state = 'paused';
+    stopAllTowerMedia();
+    updatePauseButton();
+  }
+});
+
+// 页面最后再初始化：此时所有常量（包括肉鸽波次表）都已就绪
+init();
 </script>
 </body>
 </html>

@@ -1,0 +1,2 @@
+# 统一使用 LF 换行，避免 Windows 与 GitHub 网页编辑产生无意义的换行差异
+* text=auto eol=lf
