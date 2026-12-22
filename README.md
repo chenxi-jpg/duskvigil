@@ -31,13 +31,13 @@
 
 ## 立即游玩
 
-**本地游玩**：下载本仓库后，直接双击 `index.html`。
+**网页在线版**：<https://chenxi-jpg.github.io/duskvigil/>
 
-**在线游玩**：将仓库部署到 GitHub Pages 后，访问：
+直接把这个链接发给朋友就能玩，不用安装软件，也不用登录 GitHub；手机也能打开（建议横屏）。
 
-```text
-https://chenxi-jpg.github.io/duskvigil/
-```
+**离线版**：下载本仓库后，直接双击 [index.html](index.html)，断网也能玩。
+
+> 如果朋友的网络打不开 github.io，把 `index.html` 这一个文件直接发给他也行，游戏全部内容都在里面。
 
 ## 操作方式
 
