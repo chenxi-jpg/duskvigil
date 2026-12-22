@@ -479,7 +479,7 @@ document.body.appendChild(barkImg);
         <div class="tower-info">
           <div class="tower-name">🐕大狗叫</div>
           <div class="tower-cost">💰 250</div>
-          <div class="tower-desc">蓄力·高伤·小范围AOE</div>
+          <div class="tower-desc">蓄力·贯穿·目标爆破</div>
         </div>
       </div>
       </div>
@@ -860,10 +860,10 @@ const TOWER_TYPES = {
     color: '#b8860b', projColor: '#ffd700',
   },
   railgun: {
-    // 电磁炮: 蓄力型物理塔, 蓄力时间越长伤害越高, 发射后瞬间命中+小范围AOE
-    // Lv1: 蓄力5s, 伤害200-600, AOE 35px
-    // Lv2: 蓄力4.5s, 伤害400-1200, AOE 45px
-    // Lv3: 蓄力4s, 伤害700-2100, AOE 55px
+    // 电磁炮: 蓄力型物理塔, 蓄力时间越长伤害越高, 发射后贯穿整条直线并在目标处爆破
+    // Lv1: 蓄力5s, 伤害200-600, 贯穿宽度/爆破 35px
+    // Lv2: 蓄力4.5s, 伤害400-1200, 贯穿宽度/爆破 45px
+    // Lv3: 蓄力4s, 伤害700-2100, 贯穿宽度/爆破 55px
     // 伤害 = baseDmg + chargeDmg * chargeRatio (0.0-1.0)
     // 蓄力期间塔基座会闪烁充能光环, 渐强播放大狗音频
     name: '大狗叫', cost: 250, key: 'railgun',
@@ -960,6 +960,37 @@ const WAVES = [
   [{type:'dragon',count:5,gap:3000},{type:'troll',count:20,gap:500},{type:'ghost',count:30,gap:250},{type:'orc',count:40,gap:250},{type:'goblin',count:60,gap:200}],
   [{type:'dragon',count:8,gap:2500},{type:'troll',count:30,gap:400},{type:'ghost',count:45,gap:220},{type:'orc',count:60,gap:220},{type:'goblin',count:80,gap:180}],
 ];
+
+// ═══════════════════════════════════════════════════════════════
+// 波次血量曲线：前期略低、后期逐步加压；BOSS 战小怪不再叠曲线
+// curve = [第一波倍率, 最后一波倍率]，中间用 t^3 平滑爬升
+// ═══════════════════════════════════════════════════════════════
+const WAVE_HP_CURVES = {
+  easy:   { classic: [0.88, 1.25], rogue: [0.86, 1.45] },
+  normal: { classic: [0.90, 1.50], rogue: [0.88, 1.80] },
+  hard:   { classic: [0.92, 2.25], rogue: [0.90, 3.15] },
+};
+const BOSS_ADD_WAVE_HP_MUL = 1.0; // BOSS 战小怪固定基准，避免越打越肉
+const BOSS_CARD_CAPS = { hpMul: 1.35, armorBonus: 8, magicResistBonus: 0.15 };
+
+function getWaveHpMul(wave, mode, difficulty) {
+  const total = mode === 'rogue' ? ROGUE_WAVES.length : WAVES.length;
+  const t = Math.max(0, Math.min(1, (wave - 1) / Math.max(1, total - 1)));
+  const curve = WAVE_HP_CURVES[difficulty] || WAVE_HP_CURVES.normal;
+  const arr = mode === 'rogue' ? curve.rogue : curve.classic;
+  return arr[0] + (arr[1] - arr[0]) * Math.pow(t, 3);
+}
+
+// 肉鸽敌人词条对 BOSS / BOSS 战小怪的单独上限，避免 BOSS 数值指数爆炸
+function getCappedRogueEnemyMods() {
+  if (game.mode !== 'rogue') return { hpMul: 1, armorBonus: 0, magicResistBonus: 0 };
+  const mods = getRogueEnemyMods();
+  return {
+    hpMul: Math.min(mods.hpMul, BOSS_CARD_CAPS.hpMul),
+    armorBonus: Math.min(mods.armorBonus, BOSS_CARD_CAPS.armorBonus),
+    magicResistBonus: Math.min(mods.magicResistBonus, BOSS_CARD_CAPS.magicResistBonus),
+  };
+}
 
 // ═══════════════════════════════════════════════════════════════
 // 游戏状态
@@ -2242,6 +2273,7 @@ function drawProjectile(ctx, p) {
 // ═══════════════════════════════════════════════════════════════
 function drawEffect(ctx, e) {
   const cx = Math.floor(e.x), cy = Math.floor(e.y);
+  const tier = e.tier || 0;
 
   if (e.kind === 'explosion') {
     const t = e.time / e.maxTime;
@@ -2251,6 +2283,22 @@ function drawEffect(ctx, e) {
     px(ctx, cx - r, cy - r, r * 2, r * 2, PAL.fire);
     px(ctx, cx - r * 0.7, cy - r * 0.7, r * 1.4, r * 1.4, PAL.fireLight);
     px(ctx, cx - r * 0.4, cy - r * 0.4, r * 0.8, r * 0.8, '#ffff00');
+    if (tier > 0) {
+      // 强化溅射：外圈冲击波 + 放射火星
+      ctx.globalAlpha = (1 - t) * 0.55;
+      ctx.strokeStyle = tier >= 2 ? '#ffe0a0' : '#ffaa44';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(2, e.radius * (0.5 + t * 0.65)), 0, Math.PI * 2);
+      ctx.stroke();
+      const sparks = 6 + tier * 3;
+      ctx.fillStyle = tier >= 2 ? '#ffffcc' : '#ffdd99';
+      for (let i = 0; i < sparks; i++) {
+        const a = i / sparks * Math.PI * 2 + t * 1.5;
+        const rr = e.radius * (0.65 + t * 0.5);
+        px(ctx, cx + Math.cos(a) * rr - 1, cy + Math.sin(a) * rr - 1, 2, 2, tier >= 2 ? '#ffffcc' : '#ffdd99');
+      }
+    }
     ctx.globalAlpha = 1;
   } else if (e.kind === 'hit') {
     const t = e.time / e.maxTime;
@@ -2263,23 +2311,84 @@ function drawEffect(ctx, e) {
     ctx.globalAlpha = (1 - t) * 0.6;
     const r = e.radius * (1 - t * 0.5);
     px(ctx, cx - r, cy - r, r * 2, r * 2, PAL.iceLight);
+    if (tier > 0) {
+      // 强化溅射：冰环与冰晶刻度（冰霜塔目前没有专属溅射词条，预留给后续扩展）
+      ctx.globalAlpha = (1 - t) * 0.55;
+      ctx.strokeStyle = '#aaeeff';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 1.12, 0, Math.PI * 2);
+      ctx.stroke();
+      const spokes = 6 + tier * 2;
+      for (let i = 0; i < spokes; i++) {
+        const a = i / spokes * Math.PI * 2 + t * 0.5;
+        px(ctx, cx + Math.cos(a) * r * 0.35 - 1, cy + Math.sin(a) * r * 0.35 - 1, 2, 2, '#dff7ff');
+        px(ctx, cx + Math.cos(a) * r * 0.9 - 1, cy + Math.sin(a) * r * 0.9 - 1, 2, 2, '#aaeeff');
+      }
+    }
     ctx.globalAlpha = 1;
   } else if (e.kind === 'magic') {
     const t = e.time / e.maxTime;
-    ctx.globalAlpha = 1 - t;
-    const r = e.radius * t;
-    for (let i = 0; i < 6; i++) {
-      const a = i / 6 * Math.PI * 2 + t * 3;
-      const px2 = cx + Math.cos(a) * r;
-      const py2 = cy + Math.sin(a) * r;
-      px(ctx, px2 - 2, py2 - 2, 4, 4, PAL.magicLight);
+    if (tier <= 0) {
+      ctx.globalAlpha = 1 - t;
+      const r = e.radius * t;
+      for (let i = 0; i < 6; i++) {
+        const a = i / 6 * Math.PI * 2 + t * 3;
+        const px2 = cx + Math.cos(a) * r;
+        const py2 = cy + Math.sin(a) * r;
+        px(ctx, px2 - 2, py2 - 2, 4, 4, PAL.magicLight);
+      }
+    } else {
+      // 强化溅射：大型魔法阵（外环 + 六芒星 + 旋转符文）
+      ctx.globalAlpha = Math.max(0, 1 - t * 0.85);
+      const radius = e.radius * (0.35 + t * 0.95);
+      const spin = t * 1.6;
+      // 外环
+      ctx.strokeStyle = '#cc66ff';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(2, radius), 0, Math.PI * 2);
+      ctx.stroke();
+      // 内环
+      ctx.globalAlpha *= 0.8;
+      ctx.strokeStyle = tier >= 3 ? '#ffffff' : '#ee88ff';
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(2, radius * 0.62), 0, Math.PI * 2);
+      ctx.stroke();
+      // 六芒星
+      if (radius > 4) {
+        ctx.globalAlpha *= 0.85;
+        ctx.strokeStyle = '#ee88ff';
+        for (let k = 0; k < 2; k++) {
+          ctx.beginPath();
+          for (let i = 0; i < 3; i++) {
+            const a = spin + k * Math.PI / 3 + i * Math.PI * 2 / 3;
+            const x = cx + Math.cos(a) * radius * 0.8;
+            const y = cy + Math.sin(a) * radius * 0.8;
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+          ctx.closePath();
+          ctx.stroke();
+        }
+      }
+      // 旋转符文
+      const runes = 6 + tier * 3;
+      for (let i = 0; i < runes; i++) {
+        const a = -spin * 0.7 + i / runes * Math.PI * 2;
+        const rr = radius * 0.9;
+        px(ctx, cx + Math.cos(a) * rr - 1.5, cy + Math.sin(a) * rr - 1.5, 3, 3, tier >= 3 ? '#ffffff' : '#ee88ff');
+      }
+      // 中心闪光
+      ctx.globalAlpha = Math.max(0, 1 - t * 1.5);
+      const core = 3 + tier * 2;
+      px(ctx, cx - core, cy - core, core * 2, core * 2, '#ffffff');
     }
     ctx.globalAlpha = 1;
   } else if (e.kind === 'railgunBeam') {
-    // 电磁炮主光束: 从塔到目标的粗光束
+    // 电磁炮主光束: 从塔沿目标方向射到最大射程
     const t = e.time / e.maxTime;
     ctx.globalAlpha = Math.max(0, 1 - t * 1.5);
-    const beamWidth = Math.max(1, 6 * (1 - t * 0.5));
+    const beamWidth = Math.max(1, (6 + tier * 1.5) * (1 - t * 0.5));
     // 外层光晕
     ctx.strokeStyle = '#3399ff';
     ctx.lineWidth = beamWidth + 4;
@@ -2305,8 +2414,9 @@ function drawEffect(ctx, e) {
   } else if (e.kind === 'railgunExplosion') {
     // 电磁炮命中爆炸: 扩散电弧环
     const t = e.time / e.maxTime;
+    const maxR = e.radius || 48;
     ctx.globalAlpha = Math.max(0, 1 - t);
-    const r = Math.max(2, 8 + t * 40);
+    const r = Math.max(2, maxR * (0.22 + t * 0.9));
     // 外环
     ctx.strokeStyle = '#66ccff';
     ctx.lineWidth = Math.max(1, 3 * (1 - t));
@@ -2324,6 +2434,20 @@ function drawEffect(ctx, e) {
     // 中心闪光
     const coreR = Math.max(2, 8 * (1 - t));
     px(ctx, cx - coreR, cy - coreR, coreR * 2, coreR * 2, '#aaeeff');
+    if (tier > 0) {
+      // 强化溅射：外围电环 + 电火花
+      ctx.globalAlpha = (1 - t) * 0.55;
+      ctx.strokeStyle = '#88ddff';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(cx, cy, Math.max(2, r * 1.22), 0, Math.PI * 2);
+      ctx.stroke();
+      const sparks = 6 + tier * 3;
+      for (let i = 0; i < sparks; i++) {
+        const a = i / sparks * Math.PI * 2 + t * 2;
+        px(ctx, cx + Math.cos(a) * r * 1.12 - 1, cy + Math.sin(a) * r * 1.12 - 1, 2, 2, '#ffffff');
+      }
+    }
     ctx.globalAlpha = 1;
   } else if (e.kind === 'death') {
     // 死亡粒子
@@ -2391,27 +2515,26 @@ function buildPathSegments() {
 function spawnEnemy(type, pathIdx) {
   const def = ENEMY_TYPES[type];
   const diff = DIFFICULTY[game.difficulty];
-  // 困难模式后期波次额外强化: wave 10+起敌人HP随波次递增
-  let waveHpBonus = 1.0;
-  if (game.difficulty === 'hard' && game.wave >= 10) {
-    waveHpBonus = 1.0 + (game.wave - 9) * 0.18;
-  } else if (game.difficulty === 'hard' && game.wave >= 7) {
-    waveHpBonus = 1.0 + (game.wave - 6) * 0.05;
-  }
-  // 肉鸽词条增强（只调用一次）
-  const eMods = game.mode === 'rogue' ? getRogueEnemyMods() : null;
+  // BOSS 战期间要持续刷小怪，不能再吃后期波次血量曲线
+  const isBossMinion = game.bossActive;
+  const waveHpBonus = isBossMinion ? BOSS_ADD_WAVE_HP_MUL : getWaveHpMul(game.wave, game.mode, game.difficulty);
+  // 肉鸽词条增强（只调用一次）；BOSS 战小怪和 BOSS 共用一套上限
+  const eMods = game.mode === 'rogue'
+    ? (isBossMinion ? getCappedRogueEnemyMods() : getRogueEnemyMods())
+    : null;
   const rogueHpMul = eMods ? eMods.hpMul : 1;
   const rogueArmor = eMods ? eMods.armorBonus : 0;
-  const rogueMrAdj = eMods ? -eMods.magicResistBonus : 0;
+  const rogueMrAdj = eMods ? eMods.magicResistBonus : 0;
   const hp = Math.round(def.hp * diff.hpMul * waveHpBonus * rogueHpMul);
   const reward = Math.round(def.reward * diff.rewardMul);
   // 后五轮(wave 11+): 护甲和魔抗双向递增, 迫使玩家混搭物理+魔法
   let armorBonus = 0;
   let magicResistAdjust = 0;
-  if (game.wave >= 11 && !game.bossActive) {
-    const tier = game.wave - 10; // wave11=1, wave15=5, rogue wave20=10
-    armorBonus = tier * 4;          // +4/+8/+12/+16/+20 物理护甲
-    magicResistAdjust = 0.03 * tier; // +3%/+6%/+9%/+12%/+15% 魔抗
+  if (game.wave >= 11) {
+    // BOSS 战小怪的护甲/魔抗层数封顶在 2 层，避免 BOSS 战越拖越硬
+    const tier = Math.min(game.wave - 10, game.bossActive ? 2 : 99);
+    armorBonus = tier * 4;
+    magicResistAdjust = 0.03 * tier;
   }
   armorBonus += rogueArmor;
   magicResistAdjust += rogueMrAdj;
@@ -2421,7 +2544,7 @@ function spawnEnemy(type, pathIdx) {
     hp: hp,
     reward: reward,
     armor: def.armor + armorBonus,
-    magicResist: Math.max(0, def.magicResist + magicResistAdjust),
+    magicResist: Math.max(0, Math.min(0.85, def.magicResist + magicResistAdjust)),
     pathT: 0,
     pathIdx: pathIdx || 0, // 0=主路径, 1=第二路径
     path2Done: false,      // 第二路径走完后切到主路径
@@ -2457,25 +2580,20 @@ function spawnEnemy(type, pathIdx) {
 function spawnEnemyAtBoss(type, boss) {
   const def = ENEMY_TYPES[type];
   const diff = DIFFICULTY[game.difficulty];
-  // 困难模式后期波次额外强化（与spawnEnemy一致）
-  let waveHpBonus = 1.0;
-  if (game.difficulty === 'hard' && game.wave >= 10) {
-    waveHpBonus = 1.0 + (game.wave - 9) * 0.18;
-  } else if (game.difficulty === 'hard' && game.wave >= 7) {
-    waveHpBonus = 1.0 + (game.wave - 6) * 0.05;
-  }
-  // 肉鸽词条HP增强
-  const eMods = game.mode === 'rogue' ? getRogueEnemyMods() : null;
+  // BOSS 战小怪固定基准，不再跟着后期波次曲线一起膨胀
+  const waveHpBonus = BOSS_ADD_WAVE_HP_MUL;
+  // 肉鸽词条增强：BOSS 战小怪也吃单独上限
+  const eMods = game.mode === 'rogue' ? getCappedRogueEnemyMods() : null;
   const rogueHpMul = eMods ? eMods.hpMul : 1;
   const rogueArmor = eMods ? eMods.armorBonus : 0;
-  const rogueMrAdj = eMods ? -eMods.magicResistBonus : 0;
+  const rogueMrAdj = eMods ? eMods.magicResistBonus : 0;
   const hp = Math.round(def.hp * diff.hpMul * waveHpBonus * rogueHpMul * 0.75);
   const reward = Math.round(def.reward * diff.rewardMul);
-  // wave≥11加成（bossActive时可能仍在后期波次范围内）
+  // BOSS 战小怪的护甲/魔抗层数封顶在 2 层
   let armorBonus = 0;
   let magicResistAdjust = 0;
   if (game.wave >= 11) {
-    const tier = game.wave - 10;
+    const tier = Math.min(game.wave - 10, 2);
     armorBonus = tier * 4;
     magicResistAdjust = 0.03 * tier;
   }
@@ -2487,7 +2605,7 @@ function spawnEnemyAtBoss(type, boss) {
     hp: hp,
     reward: reward,
     armor: def.armor + armorBonus,
-    magicResist: Math.max(0, def.magicResist + magicResistAdjust),
+    magicResist: Math.max(0, Math.min(0.85, def.magicResist + magicResistAdjust)),
     pathT: boss.pathT, // 从魔王当前位置开始
     pathIdx: 0,
     path2Done: false,
@@ -2744,7 +2862,7 @@ function updateTower(tower, dt) {
     tower.target = bestTarget;
   }
 
-  // 电磁炮: 蓄力型攻击 — 不追踪目标, 蓄满后瞬间命中+小范围AOE
+  // 电磁炮: 蓄力型攻击 — 蓄满后贯穿目标方向整条直线，并在目标处爆破
   if (tower.type === 'railgun') {
     const media = getTowerMedia(tower);
     if (tower.target) {
@@ -2806,7 +2924,8 @@ function updateTower(tower, dt) {
           const rMods2 = getRogueMods(tower.type);
           railSplash = Math.round(railSplash * rMods2.splashMul);
         }
-        fireRailgun(tower, totalDmg, railSplash, def.damageType);
+        const railTier = getSplashVisualTier(lvl.splash || 0, railSplash);
+        fireRailgun(tower, totalDmg, railSplash, def.damageType, effRange, railTier);
         tower.chargeRatio = 0;
         tower.barkTimer = 600; // 发射后显示咆哮图600ms
         tower.cooldown = effFireRate;
@@ -2871,6 +2990,7 @@ function fireTower(tower, def, lvl) {
     projSlow = Math.min(0.8, projSlow * rMods.slowMul); // 减速上限80%
   }
 
+  const splashTier = getSplashVisualTier(lvl.splash || 0, projSplash);
   game.projectiles.push({
     x: tower.x, y: tower.y - 8,
     tx: tower.target.x, ty: tower.target.y,
@@ -2880,6 +3000,7 @@ function fireTower(tower, def, lvl) {
     damageType: def.damageType,
     type: tower.type,
     splash: projSplash,
+    splashTier,
     slow: projSlow,
     slowDur: lvl.slowDur || 0,
     angle: Math.atan2(tower.target.y - tower.y, tower.target.x - tower.x),
@@ -2890,31 +3011,57 @@ function fireTower(tower, def, lvl) {
   playShoot(tower.type);
 }
 
-function fireRailgun(tower, damage, splash, damageType) {
-  // 电磁炮: 瞬间命中目标位置 + 小范围AOE
-  const tx = tower.target.x, ty = tower.target.y;
+function fireRailgun(tower, damage, splash, damageType, range, splashTier) {
+  if (!tower.target) return;
+  const target = tower.target;
+  const ox = tower.x, oy = tower.y;
+  const tx = target.x, ty = target.y;
+  const angle = Math.atan2(ty - oy, tx - ox);
+  const dx = Math.cos(angle), dy = Math.sin(angle);
+  const beamLen = Math.max(1, range || 150);
+  const beamHalfWidth = Math.max(14, splash * 0.4);
+  const hit = new Set();
+  const applyHit = (e, dmg) => {
+    if (!e || e.dead || hit.has(e)) return;
+    hit.add(e);
+    const dealt = damageEnemy(e, dmg, damageType);
+    spawnDamageText(e.x, e.y, Math.floor(dealt), damageType);
+    if (e.hp <= 0) killEnemy(e);
+  };
 
-  // 对范围内所有敌人造成伤害
+  // 贯穿直线：从塔出发沿目标方向延伸到最大射程，命中整条线上的敌人
   for (const e of game.enemies) {
     if (e.dead) continue;
-    const d = dist(tx, ty, e.x, e.y);
-    if (d <= splash) {
-      const dmg = damageEnemy(e, damage, damageType);
-      spawnDamageText(e.x, e.y, Math.floor(dmg), damageType);
-      if (e.hp <= 0) killEnemy(e);
+    const rx = e.x - ox, ry = e.y - oy;
+    const t = (rx * dx + ry * dy) / beamLen;
+    if (t < 0 || t > 1) continue;
+    const projX = ox + dx * t * beamLen;
+    const projY = oy + dy * t * beamLen;
+    if (Math.hypot(e.x - projX, e.y - projY) <= beamHalfWidth + (e.size || 12) * 0.5) {
+      applyHit(e, damage);
+    }
+  }
+  // 目标中心必定在贯穿线上；几何误差兜底
+  applyHit(target, damage);
+
+  // 目标点的小范围爆炸：补刀不在贯穿线上的敌人（60% 溅射伤害）
+  for (const e of game.enemies) {
+    if (e.dead || hit.has(e)) continue;
+    if (dist(tx, ty, e.x, e.y) <= splash) {
+      applyHit(e, Math.max(1, Math.round(damage * 0.6)));
     }
   }
 
-  // 视觉特效: 电磁光束 + 爆炸冲击波
+  // 视觉特效: 电磁光束（贯穿整条射线）+ 目标爆破冲击波
   if (game.effects.length < 60) {
-    // 主光束 — 从塔到目标
     game.effects.push({
-      kind: 'railgunBeam', x: tower.x, y: tower.y - 12,
-      tx: tx, ty: ty, time: 0, maxTime: 250, color: '#66ccff',
+      kind: 'railgunBeam', x: ox, y: oy - 12,
+      tx: ox + dx * beamLen, ty: oy + dy * beamLen,
+      time: 0, maxTime: 260, color: '#66ccff', tier: splashTier || 0,
     });
-    // 目标爆炸
     game.effects.push({
-      kind: 'railgunExplosion', x: tx, y: ty, time: 0, maxTime: 400, color: '#aaeeff',
+      kind: 'railgunExplosion', x: tx, y: ty, time: 0, maxTime: 420,
+      color: '#aaeeff', radius: splash, tier: splashTier || 0,
     });
   }
 
@@ -3047,7 +3194,8 @@ function onProjectileHit(p) {
     if (game.effects.length < 60) {
       game.effects.push({
         kind: p.type === 'frost' ? 'frost' : p.type === 'mage' ? 'magic' : 'explosion',
-        x: p.x, y: p.y, time: 0, maxTime: 400, radius: p.splash, color: effectColor,
+        x: p.x, y: p.y, time: 0, maxTime: 400 + (p.splashTier || 0) * 90,
+        radius: p.splash, color: effectColor, tier: p.splashTier || 0,
       });
     }
     // 爆炸粒子 — 性能保护
@@ -3278,8 +3426,8 @@ function updateWaveSpawn(dt) {
 // 魔王BOSS战
 // ═══════════════════════════════════════════════════════════════
 const BOSS_MINION_TYPES = ['goblin', 'orc', 'ghost', 'troll'];
-const BOSS_MINION_GAP = 500;       // 魔王自身出怪间隔(ms)
-const BOSS_PATH_SPAWN_GAP = 300;   // BOSS战路径出怪间隔(ms)
+const BOSS_MINION_GAP = 650;       // 魔王自身出怪间隔(ms)
+const BOSS_PATH_SPAWN_GAP = 400;   // BOSS战路径出怪间隔(ms)
 
 function startBossFight() {
   game.bossActive = true;
@@ -3302,10 +3450,11 @@ function startBossFight() {
 function spawnBoss() {
   const def = ENEMY_TYPES.demonlord;
   const diff = DIFFICULTY[game.difficulty];
-  const eMods = game.mode === 'rogue' ? getRogueEnemyMods() : null;
+  // BOSS 自己的肉鸽词条加成也封顶：不会因为玩家多拿几张“敌人HP+”就指数爆炸
+  const eMods = game.mode === 'rogue' ? getCappedRogueEnemyMods() : null;
   const hpMul = eMods ? eMods.hpMul : 1;
   const armorAdd = eMods ? eMods.armorBonus : 0;
-  const mrAdj = eMods ? -eMods.magicResistBonus : 0;
+  const mrAdj = eMods ? eMods.magicResistBonus : 0;
   const hp = Math.round(def.hp * diff.hpMul * hpMul);
   const boss = {
     type: 'demonlord',
@@ -3313,7 +3462,7 @@ function spawnBoss() {
     maxHp: hp,
     hp: hp,
     armor: def.armor + armorAdd,
-    magicResist: Math.max(0, def.magicResist + mrAdj),
+    magicResist: Math.max(0, Math.min(0.85, def.magicResist + mrAdj)),
     reward: Math.round(def.reward * diff.rewardMul),
     pathT: 0,
     pathIdx: 0,
@@ -3361,7 +3510,7 @@ function updateBossLogic(dt) {
 
   // BOSS在场时双系统出怪：
   // 1) 路径出怪 — 主路径+第二路径同时出怪，间隔400ms
-  // 2) 魔王自身出怪 — 从魔王位置生成，间隔500ms，血量75%
+  // 2) 魔王自身出怪 — 从魔王位置生成，间隔650ms，血量75%
   game.bossPathSpawnTimer += dt;
   if (game.bossPathSpawnTimer >= BOSS_PATH_SPAWN_GAP) {
     game.bossPathSpawnTimer = 0;
@@ -3843,8 +3992,9 @@ function render() {
     ctx.fill();
   }
 
-  // 塔
+  // 塔（先画强化溅射的脚下光环，再画塔本体）
   for (const t of game.towers) {
+    drawTowerSplashAura(ctx, t);
     drawTower(ctx, t, t.x, t.y);
   }
 
@@ -4008,12 +4158,13 @@ function showTowerDetail(tower) {
     // 显示含光环+词条的总伤害
     const totalDmg = Math.floor(lvl.damage * auraDmgMul * dmgMul);
     if (tower.type === 'railgun') {
-      // 电磁炮: 显示蓄力伤害和AOE范围
+      // 电磁炮: 显示蓄力伤害和贯穿/爆破范围（含肉鸽溅射词条）
       const chargeDmg = Math.floor((lvl.damage + (lvl.chargeDmg || 0)) * auraDmgMul * dmgMul);
       document.getElementById('d-damage').textContent = totalDmg + '~' + chargeDmg;
       const auraPct = Math.round((auraDmgMul - 1) * 100);
       const auraText = auraPct > 0 ? '+' + auraPct + '%' : '—';
-      document.getElementById('d-aura').textContent = 'AOE ' + (lvl.splash || 0) + ' | 增幅 ' + auraText;
+      const railSplash = Math.round((lvl.splash || 0) * (mods ? mods.splashMul : 1));
+      document.getElementById('d-aura').textContent = '贯穿/爆破 ' + railSplash + ' | 增幅 ' + auraText;
     } else {
       document.getElementById('d-damage').textContent = totalDmg;
       // 光环增幅标注（仅当有增幅时显示）
@@ -4537,17 +4688,17 @@ const TUTORIAL_PAGES = [
   },
   // Page 5: 大狗叫（电磁炮）
   {
-    title: '🐕 大狗叫 — 蓄力电磁炮',
+    title: '🐕 大狗叫 — 蓄力贯穿炮',
     body: `
       <div style="text-align:left; max-width:440px; margin:0 auto;">
         <div style="background:#1a1a3a; border-left:4px solid #66ccff; padding:10px 14px; border-radius:0 6px 6px 0;">
-          <p style="margin:0; color:#66ccff; font-size:15px; font-weight:bold;">🐕 大狗叫 — 蓄力·高伤·小范围AOE</p>
+          <p style="margin:0; color:#66ccff; font-size:15px; font-weight:bold;">🐕 大狗叫 — 蓄力·贯穿直线·目标爆破</p>
           <p style="margin:6px 0 0; font-size:13px; line-height:1.6;">
-            造价：<b>250金</b>｜伤害类型：<b>物理</b>｜上限：<b>1座</b>（超限涨价）<br>
-            Lv1 蓄力5s · 伤害200+400 · AOE 35px<br>
-            Lv2 蓄力4.5s · 伤害400+800 · AOE 45px<br>
-            Lv3 蓄力4s · 伤害700+1400 · AOE 55px<br>
-            <b>蓄力机制</b>：锁定目标后持续蓄力（狗头闭嘴蓄能→蓄满张开嘴咆哮发射）。蓄满瞬间释放电磁光束，对目标点<b>小范围AOE</b>造成巨额物理伤害。<br>
+            造价：<b>250金</b>｜伤害类型：<b>物理</b>｜基础上限：<b>1座</b>（超限涨价）<br>
+            Lv1 蓄力5s · 伤害200+400 · 爆破35px<br>
+            Lv2 蓄力4.5s · 伤害400+800 · 爆破45px<br>
+            Lv3 蓄力4s · 伤害700+1400 · 爆破55px<br>
+            <b>蓄力机制</b>：锁定目标后持续蓄力（狗头闭嘴蓄能→蓄满张开嘴咆哮发射）。蓄满瞬间释放一道电磁光束，<b>贯穿目标方向上整条直线上的敌人</b>，并在目标位置引发小范围爆破（对未在直线上的敌人造成 60% 伤害）。<br>
             <span style="color:#ff9944;">定位：打BOSS神器！单发伤害极高，配合冰塔减速可保证蓄力期间目标不脱离射程。</span><br>
             <span style="color:#ff9944;">弱点：蓄力期间无法攻击，对快散怪效率低；造价昂贵且上限1座。</span>
           </p>
@@ -4555,7 +4706,7 @@ const TUTORIAL_PAGES = [
         <div style="margin-top:12px; background:#1a2a1a; border:1px solid #3a5a3a; border-radius:6px; padding:10px; max-width:440px; margin-left:auto; margin-right:auto;">
           <p style="color:#ffd700; margin:0; font-size:13px;">⌨️ 快捷键：<code style="color:#88ff88;">7</code> 选择大狗叫</p>
         </div>
-        <p style="margin-top:12px; color:#88ccff; font-size:12px;">💡 核心策略：大狗叫放路径拐角，配合冰塔减速BOSS→蓄力满→一发入魂！</p>
+        <p style="margin-top:12px; color:#88ccff; font-size:12px;">💡 核心策略：大狗叫放在长直道一端，一发穿透整队敌人；配合冰塔减速BOSS→蓄力满→一发入魂！</p>
       </div>
     `,
   },
@@ -4683,7 +4834,7 @@ function showMainMenu() {
     <p>💣 炮台 — 范围爆炸，对付群敌</p>
     <p>⚔️ 弩车 — 后期物理主力，破甲狙击</p>
     <p>💰 炼金塔 — 产金增收，增幅附近塔伤害</p>
-    <p>🐕 大狗叫 — 蓄力电磁炮，高伤小AOE</p>
+    <p>🐕 大狗叫 — 蓄力电磁炮，贯穿整条直线</p>
     <p style="margin-top:12px; color:#ff6b6b;">━━━ 敌人情报 ━━━</p>
     <p>👹 哥布林(快/弱) 🛡️兽人(护甲) 👹巨魔(回血)</p>
     <p>👻 幽魂(魔抗) 🐉 巨龙(BOSS) 👹魔王(最终BOSS)</p>
@@ -4839,10 +4990,10 @@ function init() {
 
 // 肉鸽波次表 — 20波, 怪量比经典模式更大
 const ROGUE_WAVES = [
-  // 1-3: 热身
-  [{type:'goblin',count:6,gap:1000}],
-  [{type:'goblin',count:8,gap:900},{type:'orc',count:2,gap:1200}],
-  [{type:'goblin',count:10,gap:800},{type:'orc',count:3,gap:1000}],
+  // 1-3: 热身（略少于最初的 6/8+2/10+3，避免开局压力过大）
+  [{type:'goblin',count:5,gap:1000}],
+  [{type:'goblin',count:7,gap:900},{type:'orc',count:1,gap:1200}],
+  [{type:'goblin',count:9,gap:800},{type:'orc',count:2,gap:1000}],
   // 4-6: 混合渐进
   [{type:'goblin',count:12,gap:600},{type:'orc',count:4,gap:800},{type:'ghost',count:3,gap:1000}],
   [{type:'orc',count:6,gap:700},{type:'ghost',count:5,gap:800},{type:'goblin',count:10,gap:500}],
@@ -4978,7 +5129,7 @@ const ROGUE_MODIFIER_POOL = [
     towerBuff:{desc:'大狗叫蓄力速度+40%', fireRateMul:0.6},
     enemyBuff:{desc:'所有敌人移速+15%', speedMul:1.15} },
   { id:'rail_aoe',   name:'💥 雷霆万钧', tower:'railgun',
-    towerBuff:{desc:'大狗叫AOE范围+60% 伤害+20%', splashMul:1.6, dmgMul:1.2},
+    towerBuff:{desc:'大狗叫贯穿宽度/爆破范围+60% 伤害+20%', splashMul:1.6, dmgMul:1.2},
     enemyBuff:{desc:'所有敌人HP+22%', hpMul:1.22} },
   { id:'rail_range', name:'🔭 猎犬远嗅', tower:'railgun',
     towerBuff:{desc:'大狗叫射程+35% 伤害+25%', rangeMul:1.35, dmgMul:1.25},
@@ -5020,6 +5171,109 @@ function getRogueMods(towerType) {
     if (m.towerBuff.auraMul)    mods.auraMul     *= m.towerBuff.auraMul;
   }
   return mods;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// 肉鸽“溅射”溢出的视觉升级
+// 倍率达到 1.5x / 2.2x / 3.0x 时分别升到 I / II / III 级
+// ═══════════════════════════════════════════════════════════════
+const SPLASH_VISUAL_COLORS = {
+  mage: '#cc66ff', cannon: '#ffaa44', railgun: '#66ccff', frost: '#88ddff',
+};
+
+function getSplashVisualTier(baseSplash, effectiveSplash) {
+  if (!(baseSplash > 0)) return 0;
+  const ratio = effectiveSplash / baseSplash;
+  if (ratio >= 3.0) return 3;
+  if (ratio >= 2.2) return 2;
+  if (ratio >= 1.5) return 1;
+  return 0;
+}
+
+function getTowerSplashTier(tower) {
+  const def = TOWER_TYPES[tower.type];
+  if (!def) return 0;
+  const lvl = def.levels[tower.level] || def.levels[0];
+  const base = lvl.splash || 0;
+  if (!(base > 0)) return 0;
+  const rMods = game.mode === 'rogue' ? getRogueMods(tower.type) : null;
+  const effective = base * (rMods ? rMods.splashMul : 1);
+  return getSplashVisualTier(base, effective);
+}
+
+// 强化过溅射的 AOE 塔脚下会多一圈法阵/符文环，在塔本体之前绘制
+function drawTowerSplashAura(ctx, tower) {
+  const tier = getTowerSplashTier(tower);
+  if (!tier) return;
+  const color = SPLASH_VISUAL_COLORS[tower.type];
+  if (!color) return;
+  const cx = tower.x;
+  const cy = tower.y + 6;
+  const radius = 17 + tier * 4;
+  const spin = game.time * 0.0012 * (0.7 + tier * 0.15);
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1;
+  ctx.globalAlpha = 0.26 + tier * 0.08;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.stroke();
+  if (tier >= 2) {
+    ctx.globalAlpha = 0.16 + tier * 0.04;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 0.72, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  // 环上的符文点
+  const runeCount = 6 + tier * 2;
+  ctx.globalAlpha = 0.55 + tier * 0.08;
+  ctx.fillStyle = color;
+  for (let i = 0; i < runeCount; i++) {
+    const a = spin + (i / runeCount) * Math.PI * 2;
+    const rx = cx + Math.cos(a) * radius;
+    const ry = cy + Math.sin(a) * radius;
+    px(ctx, rx - 1.5, ry - 1.5, 3, 3, color);
+  }
+  if (tower.type === 'mage') {
+    // 法师塔专属：两个反向三角形叠成六芒法阵
+    ctx.globalAlpha = 0.28 + tier * 0.07;
+    ctx.strokeStyle = '#ee88ff';
+    const r2 = radius * 0.82;
+    for (let k = 0; k < 2; k++) {
+      ctx.beginPath();
+      for (let i = 0; i < 3; i++) {
+        const a = spin + k * Math.PI / 3 + i * Math.PI * 2 / 3;
+        const x = cx + Math.cos(a) * r2;
+        const y = cy + Math.sin(a) * r2;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    }
+  } else if (tower.type === 'cannon') {
+    // 炮台：四向瞄准刻度
+    ctx.globalAlpha = 0.45 + tier * 0.08;
+    ctx.strokeStyle = '#ffcc88';
+    for (let k = 0; k < 4; k++) {
+      const a = spin + k * Math.PI / 2;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * radius, cy + Math.sin(a) * radius);
+      ctx.lineTo(cx + Math.cos(a) * (radius + 4 + tier), cy + Math.sin(a) * (radius + 4 + tier));
+      ctx.stroke();
+    }
+  } else if (tower.type === 'railgun') {
+    // 大狗叫：放电刻度
+    ctx.globalAlpha = 0.4 + tier * 0.08;
+    ctx.strokeStyle = '#aaeeff';
+    const arcs = 3 + tier;
+    for (let k = 0; k < arcs; k++) {
+      const a = -spin + k * Math.PI * 2 / arcs;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius - 1, a, a + 0.25);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
 }
 
 // 获取敌人当前生效的词条修饰符
