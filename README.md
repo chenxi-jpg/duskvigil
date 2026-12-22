@@ -8,6 +8,10 @@
 
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
 
+<img src="screenshots/gameplay.png" alt="暮色孤城 · 后期 BOSS 战截图" width="100%">
+
+<sub>后期 BOSS 战实机截图</sub>
+
 </div>
 
 ---
@@ -76,11 +80,13 @@
 
 ```text
 duskvigil/
-├─ index.html     # 整个游戏：HTML + CSS + JS + 内嵌素材
-├─ LICENSE        # GPL-3.0 许可证全文
-├─ README.md      # 本文件
+├─ index.html       # 整个游戏：HTML + CSS + JS + 内嵌素材
+├─ LICENSE          # GPL-3.0 许可证全文
+├─ README.md        # 本文件
+├─ screenshots/
+│  └─ gameplay.png  # 后期 BOSS 战实机截图
 ├─ .gitignore
-└─ .gitattributes # 统一 LF 换行
+└─ .gitattributes   # 统一 LF 换行
 ```
 
 ## 开发
